@@ -16,6 +16,7 @@ function identity(tenant: string, awb: string): boolean {
 function validId(id: string): boolean {
   return typeof id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id);
 }
+export type TimelineEntry = { id: string; revision: number; status: State['status']; event_type: Event['type']; effect_type: Effect['type'] | null; action_kind: string | null; occurred_at: Date };
 export type Applied = { state: State; effect: Effect | null; write: WriteRef | null; unsettled: boolean };
 export class ConversationStore {
   private readonly pool: Pool;
@@ -26,6 +27,13 @@ export class ConversationStore {
     const result = await this.pool.query('INSERT INTO conversations (id, tenant_id, awb, state) VALUES ($1, $2, $3, $4::jsonb) ON CONFLICT DO NOTHING RETURNING id', [id, tenant, awb, JSON.stringify(initialState())]);
     if (!result.rows[0]) throw new Error('Conversation already exists');
     return id;
+  }
+  // Metadata only; access control is the caller's responsibility.
+  async timeline(tenant: string, id: string, limit = 100, beforeId?: string): Promise<TimelineEntry[]> {
+    if (!identity(tenant, 'VALID') || !validId(id) || !Number.isInteger(limit) || limit < 1 || limit > 100) throw new Error('Invalid timeline query');
+    if (beforeId !== undefined && (typeof beforeId !== 'string' || !/^[1-9][0-9]{0,18}$/u.test(beforeId) || BigInt(beforeId) > 9223372036854775807n)) throw new Error('Invalid timeline cursor');
+    const result = await this.pool.query<TimelineEntry>('SELECT id::text, revision, status, event_type, effect_type, action_kind, occurred_at FROM conversation_events WHERE tenant_id = $1 AND conversation_id = $2 AND ($4::bigint IS NULL OR id < $4::bigint) ORDER BY id DESC LIMIT $3', [tenant, id, limit, beforeId ?? null]);
+    return result.rows;
   }
   // All workers must use this path, after acquiring the shared dispatch gate.
   // STOP before this claim cancels pending writes; STOP after it flags an
@@ -82,7 +90,11 @@ export class ConversationStore {
           payload: effect.type === 'opt-out' ? {} : effect.action.payload,
         });
       }
-      await client.query('UPDATE conversations SET state = $3::jsonb, updated_at = clock_timestamp() WHERE tenant_id = $1 AND id = $2', [tenant, id, json]);
+      const updated = await client.query('UPDATE conversations SET state = $3::jsonb, updated_at = clock_timestamp() WHERE tenant_id = $1 AND id = $2 AND state IS DISTINCT FROM $3::jsonb RETURNING id', [tenant, id, json]);
+      if (updated.rowCount === 1 || effect !== null) {
+        const action = effect?.type === 'confirm' || effect?.type === 'dispatch' ? effect.action.kind : null;
+        await client.query('INSERT INTO conversation_events (tenant_id, conversation_id, revision, status, event_type, effect_type, action_kind) VALUES ($1, $2, $3, $4, $5, $6, $7)', [tenant, id, state.revision, state.status, event.type, effect?.type ?? null, action]);
+      }
       await client.query('COMMIT');
       return { state, effect, write, unsettled };
     } catch (error) {

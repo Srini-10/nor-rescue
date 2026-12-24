@@ -93,3 +93,56 @@ test('coordinated claim serializes with STOP and checks current decision', { ski
     await pool.end();
   }
 });
+test('timeline metadata commits with transitions without storing payloads', { skip: !safe }, async () => {
+  const pool = new pg.Pool({ host: socket, port: 55439, database: 'ndr_ledger_test', user: process.env.USER });
+  try {
+    const store = new ConversationStore(pool);
+    const tenant = `timeline-${randomUUID()}`;
+    const id = await store.create(tenant, `AWB-${randomUUID()}`);
+    const offer = await store.apply(tenant, id, { type: 'propose', kind: 'address', payload: { line1: '12 Synthetic Private Lane', landmark: 'Park', city: 'Test City', pincode: '560001' } }, now);
+    await store.apply(tenant, id, { type: 'confirm', revision: offer.state.revision, yes: true }, now, '560001');
+    const records = await store.timeline(tenant, id);
+    assert.equal(records.length, 2);
+    assert.deepEqual(records.map(x => [x.event_type, x.effect_type, x.action_kind]), [['confirm', 'dispatch', 'address'], ['propose', 'confirm', 'address']]);
+    assert.equal(JSON.stringify(records).includes('Synthetic Private Lane'), false);
+    assert.equal(JSON.stringify(records).includes('560001'), false);
+    assert.deepEqual(await store.timeline('other-tenant', id), []);
+    assert.equal((await store.timeline(tenant, id, 1)).length, 1);
+    assert.deepEqual((await store.timeline(tenant, id, 1, records[0].id)).map(x => x.id), [records[1].id]);
+    await assert.rejects(store.timeline(tenant, id, 1, '0'), /Invalid timeline cursor/);
+    await assert.rejects(store.timeline(tenant, id, 1, '9223372036854775808'), /Invalid timeline cursor/);
+    await store.apply(tenant, id, { type: 'confirm', revision: offer.state.revision, yes: true }, now);
+    assert.equal((await store.timeline(tenant, id)).length, 2);
+    await store.apply(tenant, id, { type: 'stop' }, now);
+    await store.apply(tenant, id, { type: 'stop' }, now);
+    const after = await store.timeline(tenant, id);
+    assert.equal(after.length, 3);
+    assert.equal(after[0].effect_type, 'opt-out');
+    await assert.rejects(store.timeline(tenant, id, 101), /Invalid timeline/);
+  } finally {
+    await pool.end();
+  }
+});
+test('audit failure rolls back conversation and write intent', { skip: !safe }, async () => {
+  const pool = new pg.Pool({ host: socket, port: 55439, database: 'ndr_ledger_test', user: process.env.USER });
+  const tenant = `audit-${randomUUID()}`;
+  try {
+    const store = new ConversationStore(pool);
+    const id = await store.create(tenant, `AWB-${randomUUID()}`);
+    const offer = await store.apply(tenant, id, event, now);
+    // Synthetic tenant contains only a fixed prefix and UUID.
+    await pool.query(`ALTER TABLE conversation_events ADD CONSTRAINT test_audit_fail CHECK (NOT (tenant_id = '${tenant}' AND event_type = 'confirm')) NOT VALID`);
+    await assert.rejects(store.apply(tenant, id, { type: 'confirm', revision: offer.state.revision, yes: true }, now));
+    const row = await pool.query('SELECT state FROM conversations WHERE tenant_id = $1 AND id = $2', [tenant, id]);
+    assert.equal(row.rows[0].state.status, 'confirming');
+    assert.equal((await pool.query('SELECT id FROM confirmed_write_operations WHERE tenant_id = $1', [tenant])).rowCount, 0);
+    assert.equal((await store.timeline(tenant, id)).length, 1);
+    await pool.query('ALTER TABLE conversation_events DROP CONSTRAINT test_audit_fail');
+    const confirmed = await store.apply(tenant, id, { type: 'confirm', revision: offer.state.revision, yes: true }, now);
+    assert.equal(confirmed.write.state, 'pending');
+    assert.equal((await store.timeline(tenant, id)).length, 2);
+  } finally {
+    await pool.query('ALTER TABLE conversation_events DROP CONSTRAINT IF EXISTS test_audit_fail').catch(() => {});
+    await pool.end();
+  }
+});

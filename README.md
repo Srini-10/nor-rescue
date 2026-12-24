@@ -8,13 +8,14 @@ A work-in-progress Delhivery non-delivery recovery project. This repository curr
 - Write ledger and conversation store: transactional intent registration, leases and explicit uncertain states; STOP cancels pending writes. A row-locked claim primitive checks the current decision and coordinates with STOP; all workers must use it. A dispatch worker, reconciliation and an authenticated boundary are still required.
 - Policy: validated reattempt and address shapes, revision-based confirmation, one reminder, handoff and opt-out transitions. Address serviceability must be checked against TMS immediately before a write.
 - Conversation helpers: a limited local interpreter, control/date-slot/address parsing and draft English, Hinglish, Hindi and Tamil templates. They are not a general language model or a complete conversation loop. Translations need review.
-- Missing: HTTP app and exact evaluator hooks, robust intent extraction and complete flows, ops UI/timeline, authentication, PII controls, deployment, gold-set evaluation and end-to-end tests. Do not use with real customers yet.
+- Timeline: transactionally stored, paginated transition metadata only; message bodies, action payloads and write outcomes are not recorded there. Tenant authentication and retention controls are still required.
+- Missing: HTTP app and exact evaluator hooks, robust intent extraction and complete flows, ops UI and complete shipment timeline, authentication, PII controls, deployment, gold-set evaluation and end-to-end tests. Do not use with real customers yet.
 
 See [discovery](docs/discovery.md) and [architecture](ARCHITECTURE.md) for scope and proposed design. Proposed architecture is not evidence of implemented features.
 
 ## Local checks
 
-Node 24 LTS is the intended runtime, but the checks so far have run on Node 26.7.0 only. PostgreSQL 16 was used for isolated database tests. On 24 Dec 2026, typecheck and 39 tests passed on Node 26.7.0 with mocked TMS and synthetic isolated PostgreSQL data; this is not an end-to-end or live sandbox result. Install the locked npm dependencies from npm with lifecycle scripts disabled, then run:
+Node 24 LTS is the intended runtime, but the checks so far have run on Node 26.7.0 only. PostgreSQL 16 was used for isolated database tests. On 24 Dec 2026, typecheck and 41 tests passed on Node 26.7.0 with mocked TMS and synthetic isolated PostgreSQL data; this is not an end-to-end or live sandbox result. Install the locked npm dependencies from npm with lifecycle scripts disabled, then run:
 
 ```sh
 npm ci --ignore-scripts
