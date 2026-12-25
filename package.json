@@ -13,6 +13,7 @@
     "demo": "bash scripts/isolated.sh desk",
     "demo:offline": "node scripts/offline.mjs",
     "desk:offline": "node scripts/offline.mjs --desk",
+    "start:railway": "node server/src/hosted.ts",
     "replay": "node scripts/replay.mjs",
     "verify": "npm run typecheck && npm test && node scripts/check-volume.mjs"
   },

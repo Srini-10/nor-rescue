@@ -1,5 +1,17 @@
 # Dellivery NDR Rescue · AccioJob Round 2
 
+## Railway synthetic demonstration
+
+`npm run start:railway` starts the existing operations desk with PostgreSQL
+and the local synthetic TMS. The service expects `DATABASE_URL`, the existing
+`NDR_DESK_TOKEN` configuration and the platform-provided `PORT`.
+It applies the numbered migrations to a dedicated database on startup.
+
+The hosted demo starts a fresh synthetic tenant on each process restart.
+Its TMS simulator lives in memory, so it is not a persistent live TMS
+integration. The evaluator remains unmounted. The health endpoint is
+`/health`. Run one application instance for this demonstration.
+
 **Assessment prototype using synthetic data.** The local app supports a simulator and an explicitly configured official synthetic sandbox. No public deployment or submission has been made. The evaluator is private. Never use real customer data or production TMS keys. See [readiness](docs/readiness.md) for the event deadline discrepancy and remaining submission steps.
 
 ## Implemented workflows
