@@ -5,6 +5,8 @@ export type Parsed = { ok: true; value: Reattempt } | { ok: false; code: string 
 export function parseReattemptText(input: unknown, now: Date): Parsed {
   if (typeof input !== 'string' || input.length > 2000 || !Number.isFinite(now.getTime())) return { ok: false, code: 'INVALID_INPUT' };
   let text = ` ${input.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}-]+/gu, ' ').trim().replace(/\s+/gu, ' ')} `;
+  // Only discard a past absence clause. Keep all negation in the requested slot.
+  text=text.replace(/^ main ghar (?:pe|par) nahi th(?:a|i) /u,' ');
   const has = (phrase: string) => text.includes(` ${phrase} `);
   if (['not', 'no', 'dont', 'don t', 'cannot', 'can t', 'never', 'unavailable', 'busy', 'stop', 'nahi', 'nahin', 'मत', 'नहीं', 'வேண்டாம்', 'இல்லை'].some(has)) return { ok: false, code: 'AMBIGUOUS' };
   const offsets: number[] = [];

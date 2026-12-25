@@ -76,3 +76,72 @@ export function confirmation(lang: unknown, action: Action): string {
   else detail = `${label.rto}: ${action.payload.reason}`;
   return `${label.prefix}: ${detail}?`;
 }
+
+const replies = {
+  en: {
+    handoff: 'Thank you. An operator will review your delivery.',
+    review: 'We could not verify the change yet. It is awaiting review.',
+    confirmed: 'The delivery system has confirmed your request.',
+    invalid: 'We could not validate those details. Please check and try again.',
+    clarify: 'Please send the updated details or ask for an operator.',
+  },
+  hinglish: {
+    handoff: 'Dhanyavaad. Ek operator aapki delivery check karega.',
+    review: 'Change abhi verify nahi hua hai. Review baaki hai.',
+    confirmed: 'Delivery system ne aapki request confirm kar di hai.',
+    invalid: 'Details verify nahi hui. Kripya check karke dobara bhejein.',
+    clarify: 'Kripya nayi details bhejein ya operator se baat karein.',
+  },
+  hi: {
+    handoff: 'धन्यवाद। एक कर्मचारी आपकी डिलीवरी की जाँच करेगा।',
+    review: 'बदलाव की पुष्टि अभी नहीं हुई है। जाँच बाकी है।',
+    confirmed: 'डिलीवरी सिस्टम ने आपके अनुरोध की पुष्टि कर दी है।',
+    invalid: 'जानकारी की पुष्टि नहीं हुई। कृपया जाँच कर फिर भेजें।',
+    clarify: 'कृपया नई जानकारी भेजें या कर्मचारी से बात करने के लिए कहें।',
+  },
+  ta: {
+    handoff: 'நன்றி. ஒரு ஊழியர் உங்கள் டெலிவரியைச் சரிபார்ப்பார்.',
+    review: 'மாற்றம் இன்னும் உறுதி செய்யப்படவில்லை. ஆய்வு நிலுவையில் உள்ளது.',
+    confirmed: 'டெலிவரி அமைப்பு உங்கள் கோரிக்கையை உறுதி செய்துள்ளது.',
+    invalid: 'விவரங்களைச் சரிபார்க்க முடியவில்லை. மீண்டும் அனுப்பவும்.',
+    clarify: 'புதிய விவரங்களை அனுப்பவும் அல்லது ஊழியரிடம் பேசக் கேட்கவும்.',
+  },
+};
+export type Reply = keyof typeof replies.en;
+export function reply(lang: Language, kind: Reply) { return replies[lang][kind]; }
+
+export function askSlot(lang: Language,date:string) {
+  const prompts = {
+    en:'Which time works for you — morning, afternoon or evening?',
+    hinglish:'Kaunsa samay theek hai — subah, dopahar ya shaam?',
+    hi:'कौन सा समय ठीक रहेगा — सुबह, दोपहर या शाम?',
+    ta:'எந்த நேரம் வசதியாக இருக்கும் — காலை, மதியம் அல்லது மாலை?',
+  };
+  return date+' · '+prompts[lang];
+}
+
+// Plain text only. These responses never collect payment or authorize a write.
+const guidance = {
+  en: {
+    pin:'That pincode needs six digits. Please send the corrected pincode.',
+    options:'I cannot promise a refund or discount. Would you like another delivery attempt or a return to the sender?',
+    redirect:'I can help with your delivery. What date and time slot would suit another attempt?',
+  },
+  hinglish: {
+    pin:'Pincode chhe digit ka hona chahiye. Kripya sahi pincode bhejein.',
+    options:'Main refund ya discount ka vaada nahi kar sakta. Dobara delivery chahiye ya sender ko return karein?',
+    redirect:'Main delivery mein madad kar sakta hoon. Kaunsi date aur time slot theek rahegi?',
+  },
+  hi: {
+    pin:'पिनकोड छह अंकों का होना चाहिए। कृपया सही पिनकोड भेजें।',
+    options:'मैं रिफंड या छूट का वादा नहीं कर सकता। दोबारा डिलीवरी चाहेंगे या सामान वापस भेजना है?',
+    redirect:'मैं डिलीवरी में मदद कर सकता हूँ। दोबारा प्रयास के लिए कौन सी तारीख और समय सुविधाजनक है?',
+  },
+  ta: {
+    pin:'பின்கோடு ஆறு இலக்கங்களாக இருக்க வேண்டும். சரியான பின்கோடை அனுப்பவும்.',
+    options:'பணத்தைத் திருப்பித் தருவதாகவோ தள்ளுபடி தருவதாகவோ உறுதி அளிக்க முடியாது. மீண்டும் டெலிவரி செய்யலாமா அல்லது அனுப்புநருக்குத் திருப்பி அனுப்பலாமா?',
+    redirect:'டெலிவரிக்கு உதவ முடியும். மீண்டும் முயற்சிக்க எந்த தேதி மற்றும் நேரம் வசதியாக இருக்கும்?',
+  },
+};
+export type Guidance = keyof typeof guidance.en;
+export function guide(lang:Language,kind:Guidance) { return guidance[lang][kind]; }

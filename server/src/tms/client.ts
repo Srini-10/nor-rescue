@@ -57,15 +57,16 @@ function retryAfterMs(value: string | null, now: number): number {
   return Number.isFinite(date) ? Math.max(0, date - now) : 0;
 }
 
-type Dispatcher = { dispatch(key: string, work: () => Promise<Response>): Promise<Response> };
+export type Dispatcher = { dispatch(key: string, work: () => Promise<Response>): Promise<Response> };
 // The default gate is process-local. Supply a durable dispatcher for shared traffic.
-type Options = { dispatcher?: Dispatcher; gate?: RateGate; clock?: Clock; fetch?: typeof fetch; maxAttempts?: number };
+type Options = { dispatcher?: Dispatcher; gate?: RateGate; clock?: Clock; fetch?: typeof fetch; maxAttempts?: number; contract?: 'simulator' | 'sandbox' };
 const sharedGate = new RateGate();
 const baseUrl = 'https://d2fx6o52qv8n2b.cloudfront.net';
 type Method = 'GET' | 'POST';
 export type Action = 'reattempt' | 'address' | 'payment-mode' | 'rto' | 'opt-out';
 
 export class TmsClient {
+  readonly contract: 'simulator' | 'sandbox';
   private key: string;
   private gate: RateGate;
   private dispatcher?: Dispatcher;
@@ -73,6 +74,7 @@ export class TmsClient {
   private fetcher: typeof fetch;
   private maxAttempts: number;
   constructor(key: string, options: Options = {}) {
+    this.contract = options.contract ?? 'simulator';
     if (!key.trim()) throw new Error('TMS key is required');
     this.key = key;
     this.gate = options.gate ?? sharedGate;
@@ -98,7 +100,8 @@ export class TmsClient {
       payload = JSON.stringify(body ?? {});
     }
     let uncertain = false;
-    for (let attempt = 0; attempt < this.maxAttempts; attempt++) {
+    const attempts = method === 'POST' ? 1 : this.maxAttempts;
+    for (let attempt = 0; attempt < attempts; attempt++) {
       if (!this.dispatcher) await this.gate.acquire(this.key);
       let response: Response;
       try {
@@ -108,7 +111,7 @@ export class TmsClient {
         response = this.dispatcher ? await this.dispatcher.dispatch(this.key, work) : await work();
       } catch {
         uncertain ||= method === 'POST';
-        if (attempt + 1 === this.maxAttempts) throw new TmsError('TMS transport failed', undefined, uncertain);
+        if (attempt + 1 === attempts) throw new TmsError('TMS transport failed', undefined, uncertain);
         await this.pause(attempt, null, undefined, uncertain);
         continue;
       }
@@ -116,7 +119,7 @@ export class TmsClient {
         if (response.status === 204) return null;
         try { return await response.json(); } catch {
           uncertain ||= method === 'POST';
-          if (attempt + 1 === this.maxAttempts) throw new TmsError('TMS response unreadable', response.status, uncertain);
+          if (attempt + 1 === attempts) throw new TmsError('TMS response unreadable', response.status, uncertain);
           await this.pause(attempt, null, response.status, uncertain);
           continue;
         }
@@ -126,7 +129,7 @@ export class TmsClient {
       if (status === 429 || status === 503) this.gate.defer(this.key, Math.max(500 * 2 ** attempt, retryAfterMs(header, this.clock.now())));
       if (response.body) await response.body.cancel().catch(() => {});
       uncertain ||= method === 'POST' && status >= 500;
-      if ((status !== 429 && status < 500) || attempt + 1 === this.maxAttempts) {
+      if ((status !== 429 && status < 500) || attempt + 1 === attempts) {
         throw new TmsError('TMS request failed', status, uncertain, retryAfterMs(header, this.clock.now()));
       }
       await this.pause(attempt, header, status, uncertain);
@@ -168,6 +171,30 @@ export class TmsClient {
   async getPincode(pincode: string): Promise<unknown> {
     if (!/^\d{6}$/.test(pincode)) throw new Error('Invalid pincode');
     return this.request(`/v1/pincodes/${pincode}`, 'GET');
+  }
+
+  // Invoke the coordinated claim *inside* the gate, immediately before one POST.
+  // No transport retries here. Even a 2xx needs independent readback.
+  async dispatchOnce(claim: () => Promise<{
+    awb: string; action: Action; payload: Record<string, unknown>; idempotency_key: string
+  } | null>): Promise<void> {
+    const work = async () => {
+      const op = await claim();
+      if (!op) return new Response(null, { status: 204 });
+      if (!op.idempotency_key || !['reattempt','address','payment-mode','rto','opt-out'].includes(op.action))
+        throw new Error('Invalid operation');
+      return this.fetcher(`${baseUrl}${this.shipmentPath(op.awb)}/${op.action}`, {
+        method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10000),
+        headers: { Authorization: `Bearer ${this.key}`, 'Content-Type': 'application/json', 'Idempotency-Key': op.idempotency_key },
+        body: JSON.stringify(op.payload),
+      });
+    };
+    if (!this.dispatcher) await this.gate.acquire(this.key);
+    const response = this.dispatcher ? await this.dispatcher.dispatch(this.key, work) : await work();
+    if (!this.dispatcher && (response.status === 429 || response.status === 503)) {
+      this.gate.defer(this.key, Math.max(500, retryAfterMs(response.headers.get('retry-after'), this.clock.now())));
+    }
+    await response.body?.cancel().catch(() => {});
   }
 
   async reattempt(awb: string, body: { date: string; slot: 'morning' | 'afternoon' | 'evening'; note: string }, key: string): Promise<unknown> {

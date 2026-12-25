@@ -1,3 +1,4 @@
+import { bearer } from './auth.ts';
 import express from 'express';
 import type { ErrorRequestHandler } from 'express';
 import { z } from 'zod';
@@ -13,18 +14,16 @@ export type EvalService = {
   start(input: { awb: string; tms_api_key: string }): Promise<unknown>;
   turn(conversationId: string, text: string): Promise<unknown>;
 };
-// Contract seam only. No listener or real service is included. Never expose
-// this route publicly until authentication, tenant isolation, secret storage,
-// request rate limiting and safe writeback are implemented and reviewed.
-// A turn must resolve only after its writeback outcome is known or safely handed off.
-export function createEvalApp(enabled: boolean, service: EvalService) {
+// Private test composition only. The desk never mounts this app.
+export function createEvalApp(enabled: boolean, service: EvalService, token?: string) {
   const app = express();
   app.disable('x-powered-by');
   app.use((_req, res, next) => { res.set('Cache-Control', 'no-store'); res.set('X-Content-Type-Options', 'nosniff'); next(); });
-  if (enabled !== true) {
+  if (enabled !== true || !token) {
     app.use((_req, res) => { res.sendStatus(404); });
     return app;
   }
+  app.use(bearer(token));
   app.use(express.json({ limit: '16kb', strict: true }));
   app.post('/api/eval/conversations', async (req, res) => {
     const input = startBody.safeParse(req.body);

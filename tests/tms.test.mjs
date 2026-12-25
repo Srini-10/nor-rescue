@@ -42,27 +42,19 @@ test('follows open NDR pages and rejects a non-advancing page', async () => {
   const bad = client(async () => json({ next_page: 1 })).tms;
   await assert.rejects(async () => { for await (const page of bad.openNdrPages()) void page; }, /Invalid TMS next page/);
 });
-test('retries a lost write response with the same key and payload', async () => {
+test('does not resend a write after a lost response', async () => {
   const calls = [];
-  let applied = 0;
-  const ledger = new Map();
   const { tms, c } = client(async (url, init) => {
     const headers = new Headers(init.headers);
-    const key = headers.get('Idempotency-Key');
-    calls.push({ url: String(url), key, body: init.body, auth: headers.get('Authorization') });
-    if (!ledger.has(key)) { ledger.set(key, init.body); applied++; throw new Error('lost response'); }
-    assert.equal(ledger.get(key), init.body);
-    return json({ ok: true });
+    calls.push({url:String(url),key:headers.get('Idempotency-Key'),body:init.body});
+    throw new Error('lost response');
   });
-  const result = await tms.reattempt('AWB_1', { date: '2026-12-26', slot: 'morning', note: '' }, 'operation-1');
-  assert.deepEqual(result, { ok: true });
-  assert.equal(applied, 1);
-  assert.equal(calls.length, 2);
-  assert.deepEqual(calls[0], calls[1]);
-  assert.equal(calls[0].key, 'operation-1');
-  assert.equal(calls[0].auth, 'Bearer test-key');
-  assert.match(calls[0].url, /\/v1\/shipments\/AWB_1\/reattempt$/);
-  assert.deepEqual(c.sleeps, [500]);
+  await assert.rejects(tms.reattempt('AWB_1', {date:'2026-12-26',slot:'morning',note:''}, 'operation-1'),
+    error => error instanceof TmsError && error.uncertain);
+  assert.equal(calls.length,1);
+  assert.equal(calls[0].key,'operation-1');
+  assert.match(calls[0].url,/\/v1\/shipments\/AWB_1\/reattempt$/);
+  assert.deepEqual(c.sleeps,[]);
 });
 
 test('honors Retry-After and backs off on server errors', async () => {
@@ -109,7 +101,7 @@ test('marks an exhausted write as uncertain without leaking transport errors', a
     assert.doesNotMatch(String(error), /secret|test-key/);
     return true;
   });
-  assert.equal(calls, 2);
+  assert.equal(calls, 1);
 });
 
 test('returns long Retry-After to the caller instead of retrying early', async () => {
@@ -127,24 +119,24 @@ test('returns long Retry-After to the caller instead of retrying early', async (
   assert.deepEqual(c.sleeps, []);
 });
 
-test('uses HTTP-date Retry-After and handles 204', async () => {
+test('uses HTTP-date Retry-After for reads and handles 204', async () => {
   let calls = 0;
   const { tms, c } = client(async () => {
     calls++;
-    if (calls === 1) return new Response('', { status: 429, headers: { 'Retry-After': new Date(7000).toUTCString() } });
-    return new Response(null, { status: 204 });
+    if (calls === 1) return new Response('', {status:429,headers:{'Retry-After':new Date(7000).toUTCString()}});
+    return new Response(null,{status:204});
   });
-  assert.equal(await tms.optOut('A', 'op'), null);
-  assert.deepEqual(c.sleeps, [7000]);
+  assert.equal(await tms.getShipment('A'),null);
+  assert.deepEqual(c.sleeps,[7000]);
 });
-test('uncertainty survives a later 429', async () => {
+
+test('a lost write remains uncertain without a second attempt', async () => {
   let calls = 0;
-  const { tms } = client(async () => {
-    if (++calls === 1) throw new Error('lost');
-    return new Response('', { status: 429 });
-  }, 2);
-  await assert.rejects(tms.optOut('A', 'op'), (error) => error.uncertain === true && error.status === 429);
+  const { tms } = client(async () => { calls++; throw new Error('lost'); },2);
+  await assert.rejects(tms.optOut('A','op'),error => error.uncertain === true && error.status === undefined);
+  assert.equal(calls,1);
 });
+
 test('a 429 defers subsequent requests for the same key', async () => {
   const c = clock();
   const gate = new RateGate(c);

@@ -10,8 +10,9 @@ export type Action =
   | { kind: 'payment-mode'; payload: { mode: 'prepaid' } }
   | { kind: 'rto'; payload: { reason: string } };
 export type Status = 'open' | 'confirming' | 'authorized' | 'resolved' | 'handoff' | 'opted-out';
-export type State = { status: Status; revision: number; reminderSent: boolean; proposal: Action | null };
+export type State = { status: Status; revision: number; reminderSent: boolean; proposal: Action | null; pendingDate?: string; addressDraft?: {encrypted:string} };
 export type Event =
+  | { type: 'details'; date: string | null; expectedRevision: number; addressDraft?: {encrypted:string} }
   | { type: 'propose'; kind: Action['kind']; payload: unknown; expectedRevision?: number }
   | { type: 'confirm'; revision: number; yes: boolean }
   | { type: 'stop' }
@@ -46,6 +47,11 @@ function parseAction(kind: Action['kind'], payload: unknown, now: Date): { actio
 }
 export function transition(state: State, event: Event, now: Date, serviceablePincode?: string): Transition {
   if (state.status === 'opted-out') return { state, effect: null };
+  if (state.addressDraft && (event.type==='stop' || event.type==='handoff' ||
+      (event.type==='reminder' && state.reminderSent))) {
+    state={...state};
+    delete state.addressDraft;
+  }
   if (event.type === 'stop') {
     return { state: { ...state, status: 'opted-out', proposal: null, revision: state.revision + 1 }, effect: { type: 'opt-out' } };
   }
@@ -60,8 +66,22 @@ export function transition(state: State, event: Event, now: Date, serviceablePin
     if (state.reminderSent) return { state: { ...state, status: 'handoff', proposal: null }, effect: { type: 'handoff' } };
     return { state: { ...state, reminderSent: true }, effect: { type: 'reminder' } };
   }
+  if (event.type === 'details') {
+    if (state.revision !== event.expectedRevision) return { state, effect:null };
+    const cleared: State = { ...state, status:'open', revision:state.revision+1, proposal:null };
+    delete cleared.pendingDate;
+    delete cleared.addressDraft;
+    if (event.addressDraft) return {state:{...cleared,addressDraft:event.addressDraft},effect:{type:'invalid',code:'INVALID_PINCODE'}};
+    if (!event.date) return { state:cleared,effect:null };
+    const check=validateReattempt({date:event.date,slot:'morning'},now);
+    if (!check.ok) return {state:cleared,effect:{type:'invalid',code:check.code}};
+    return {state:{...cleared,pendingDate:event.date},effect:null};
+  }
   if (event.type === 'propose') {
     if (event.expectedRevision !== undefined && event.expectedRevision !== state.revision) return { state, effect: null };
+    state = {...state};
+    delete state.pendingDate;
+    delete state.addressDraft;
     const revision = state.revision + 1;
     const parsed = parseAction(event.kind, event.payload, now);
     if ('code' in parsed) return { state: { ...state, status: 'open', proposal: null, revision }, effect: { type: 'invalid', code: parsed.code } };

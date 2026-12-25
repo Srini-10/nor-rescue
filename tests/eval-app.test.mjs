@@ -1,19 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { once } from 'node:events';
+import { inProcess } from './http.mjs';
 import { randomUUID } from 'node:crypto';
 import { createEvalApp } from '../server/src/http/eval-app.ts';
+const token = randomUUID();
 async function withApp(enabled, service, run) {
-  const server = createEvalApp(enabled, service).listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  try { await run(`http://127.0.0.1:${server.address().port}`); }
-  finally { await new Promise(resolve => server.close(resolve)); }
+  const fetch = inProcess(createEvalApp(enabled,service,token),token);
+  const send = (url, body) => fetch(url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
+  await run('',fetch,send);
 }
-const send = (url, body) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 test('disabled eval route never invokes service', async () => {
   let calls = 0;
   const service = { start: async () => { calls++; }, turn: async () => { calls++; } };
-  await withApp(false, service, async base => {
+  await withApp(false, service, async (base,fetch,send) => {
     const res = await send(`${base}/api/eval/conversations`, { awb: 'TEST-1', tms_api_key: 'fake-key' });
     assert.equal(res.status, 404);
     assert.equal(res.headers.get('cache-control'), 'no-store');
@@ -31,7 +30,7 @@ test('contract seam validates inputs and waits for turn processing', async () =>
     start: async input => { started = input; return { conversation_id: id, messages: [{ text: 'Hello' }] }; },
     turn: async (conversation, text) => { assert.equal(conversation, id); assert.equal(text, 'yes'); signalEntered(); return pending; },
   };
-  await withApp(true, service, async base => {
+  await withApp(true, service, async (base,fetch,send) => {
     const path = `${base}/api/eval/conversations`;
     const invalid = await send(path, { awb: '../bad', tms_api_key: 'fake-key' });
     assert.equal(invalid.status, 400);
@@ -60,7 +59,7 @@ test('contract seam validates inputs and waits for turn processing', async () =>
 test('malformed bodies and service errors do not expose details', async () => {
   const secret = 'synthetic-secret';
   const service = { start: async () => { throw new Error(secret); }, turn: async () => ({ messages: [], secret }) };
-  await withApp(true, service, async base => {
+  await withApp(true, service, async (base,fetch,send) => {
     const path = `${base}/api/eval/conversations`;
     const missing = await fetch(`${base}/${secret}`);
     assert.equal(missing.status, 404);

@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dellivery NDR Rescue · Operations</title>
+  <link rel="stylesheet" href="/desk.css">
+  <script type="module" src="/desk.js"></script>
+</head>
+<body>
+  <header><div class="wrap bar">
+    <strong class="brand"><svg aria-hidden="true" width="32" height="32" viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="#ee573c"/><path d="m7 12 9-5 9 5v9l-9 5-9-5zM7 12l9 5 9-5m-9 5v9m-5-16 9 5" fill="none" stroke="white" stroke-width="1.8" stroke-linejoin="round"/></svg>Dellivery NDR Rescue</strong>
+    <span class="demo">Synthetic demo</span>
+    <button id="logout" hidden>Sign out</button>
+  </div></header>
+  <main class="wrap">
+    <form id="login">
+      <p class="eyebrow">Operations desk</p>
+      <h1>Sign in to the queue</h1>
+      <p>Use the desk token from this local demo session. Reloading the page signs you out.</p>
+      <label for="token">Desk token</label>
+      <input type="password" id="token" autocomplete="off" required maxlength="256">
+      <button class="primary">Sign in</button>
+    </form>
+    <p id="notice" role="status"></p>
+    <section id="workspace" hidden>
+      <div class="heading"><h1>Delivery exceptions</h1><small id="sync"></small></div>
+      <div class="stats">
+        <article>Total cases<b id="total">–</b><small>All cases in this desk</small></article>
+        <article>Awaiting operator<b id="waiting">–</b><small>Unassigned handoffs</small></article>
+        <article>Unverified writes<b id="uncertain">–</b><small>Awaiting TMS evidence</small></article>
+        <article>Resolved<b id="resolved">–</b><small>TMS-confirmed cases</small></article>
+      </div>
+      <details class="card report">
+        <summary>28-day pilot measurements · Synthetic cases</summary>
+        <div id="pilot"></div>
+        <small>Includes incidents created in the last 28 days with known creation times. Contact means local inbox delivery.
+        Medians use completed observations. Return and reattempt rates use known delivery outcomes.
+        Cost uses all case expenses divided by delivered cases. Missing observations appear as unavailable.</small>
+      </details>
+      <div class="panes">
+        <section class="card queue-card" aria-label="Shipment queue">
+          <div class="filters">
+            <h2>Queue</h2>
+            <label class="filter-field">Status
+            <select id="status" aria-label="Case status">
+              <option value="">All statuses</option>
+              <option value="open">Open</option>
+              <option value="confirming">Confirming</option>
+              <option value="authorized">Awaiting TMS</option>
+              <option value="handoff">Handoff</option>
+              <option value="resolved">Resolved</option>
+              <option value="opted-out">Opted out</option>
+            </select></label>
+            <label class="filter-field">Reason
+            <select id="reason" aria-label="Delivery exception reason"><option value="">All reasons</option></select>
+            </label>
+          </div>
+          <div class="lookup">
+            <label class="suffix-field">Shipment suffix
+            <input id="suffix" maxlength="4" placeholder="Last 4 of AWB" aria-label="Last four shipment characters" aria-describedby="suffixHelp">
+            </label>
+            <small id="suffixHelp" role="status" hidden>Enter four letters or numbers, or clear the search.</small>
+            <label><input type="checkbox" id="uncertainOnly"> Unverified only</label>
+          </div>
+          <div class="queue-columns" aria-hidden="true">
+            <span>Shipment</span><span>Reason</span><span>Status</span><span>Updated</span>
+          </div>
+          <div id="queue"></div>
+          <div class="pager">
+            <button id="prev">Previous</button><small id="page"></small><button id="next">Next</button>
+          </div>
+        </section>
+        <aside class="card case-details" aria-label="Selected case details">
+          <p class="eyebrow">Case details</p>
+          <h2 id="shipment">Choose a case</h2>
+          <p id="context"></p>
+          <p id="outcome"></p>
+          <button class="primary" id="takeover" disabled>Take over case</button>
+          <button id="reconcile" hidden>Check TMS again</button>
+          <p id="reconcileResult" role="status" hidden></p>
+          <section id="draft" hidden>
+            <h3>Prepare a reply</h3>
+            <p>Preview a template, then deliver it to the simulated inbox.</p>
+            <button id="clarify">Ask for details</button>
+            <button id="review">Review pending</button>
+            <p id="preview" role="status"></p>
+            <button id="deliver" hidden>Deliver to demo inbox</button>
+          </section>
+          <h3>Simulated inbox</h3>
+          <div id="inbox"></div>
+          <section id="simulator" hidden>
+            <h3>Simulate a customer reply</h3>
+            <p>Local simulation only. Use fictional details. Turns shown here last until you switch cases.</p>
+            <div id="turns" aria-live="polite"></div>
+            <form id="customerForm">
+              <label for="customerText">Customer reply</label>
+              <textarea id="customerText" maxlength="2000" required rows="3"></textarea>
+              <button class="primary" id="sendCustomer">Process reply</button>
+            </form>
+          </section>
+          <h3>Conversation &amp; TMS activity</h3>
+          <small>Latest 100 events · Private details hidden</small>
+          <ol id="activity"></ol>
+        </aside>
+      </div>
+      <footer>Counts cover all demo cases and writes. Resolved means TMS confirmation. Delivery outcomes are separate simulator inputs.</footer>
+    </section>
+  </main>
+</body>
+</html>
